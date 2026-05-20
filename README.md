@@ -40,8 +40,8 @@ CloudWatch Logs
 
 ## Backend
 
-- Ruby 3.2
-- Rails 7 API
+- Ruby 4,0.2
+- Rails 8.1.3 API
 - PostgreSQL
 - RSpec
 - FactoryBot
@@ -156,6 +156,210 @@ curl -X POST http://localhost:3000/users \
   }'
 ```
 
+---
+
+# Configuração AWS
+
+## Criando a fila SQS
+
+1. Acesse o console AWS SQS
+2. Clique em `Create Queue`
+3. Escolha `Standard Queue`
+4. Defina o nome da fila:
+
+```text
+async-audit-events
+```
+
+5. Mantenha as configurações padrão
+6. Clique em `Create Queue`
+7. Copie a Queue URL gerada
+
+Exemplo:
+
+```text
+https://sqs.us-east-1.amazonaws.com/123456789/async-audit-events
+```
+
+---
+
+# Criando usuário IAM
+
+1. Acesse o console AWS IAM
+2. Clique em `Create user`
+3. Defina o nome:
+
+```text
+async-audit-app
+```
+
+4. Escolha:
+   - `Attach policies directly`
+
+5. Adicione a policy:
+
+```text
+AmazonSQSFullAccess
+```
+
+6. Finalize a criação do usuário
+
+---
+
+# Criando Access Key
+
+1. Abra o usuário criado
+2. Vá em:
+   - `Security credentials`
+3. Clique em:
+   - `Create access key`
+4. Escolha:
+   - `Local code`
+
+5. Gere a Access Key
+
+Você receberá:
+
+```text
+AWS_ACCESS_KEY_ID
+AWS_SECRET_ACCESS_KEY
+```
+
+---
+
+# Configurando variáveis ambiente
+
+Crie um arquivo `.env`:
+
+```env
+AWS_ACCESS_KEY_ID=your_access_key
+AWS_SECRET_ACCESS_KEY=your_secret_key
+AWS_REGION=us-east-1
+AWS_SQS_QUEUE_URL=your_queue_url
+```
+
+---
+
+# Criando a AWS Lambda
+
+1. Acesse o console AWS Lambda
+2. Clique em:
+   - `Create function`
+
+3. Escolha:
+   - `Author from scratch`
+
+4. Nome da função:
+
+```text
+async-audit-consumer
+```
+
+5. Runtime:
+
+```text
+Ruby 3.2
+```
+
+6. Clique em:
+   - `Create function`
+
+---
+
+# Configurando trigger SQS
+
+1. Dentro da Lambda clique em:
+   - `Add Trigger`
+
+2. Escolha:
+   - `SQS`
+
+3. Selecione a fila:
+
+```text
+async-audit-events
+```
+
+4. Clique em:
+   - `Add`
+
+---
+
+# Permissões da Lambda
+
+Ao adicionar o trigger SQS, pode ocorrer o erro:
+
+```text
+The function execution role does not have permissions to call ReceiveMessage on SQS
+```
+
+Para resolver:
+
+1. Vá em:
+   - `Configuration`
+   - `Permissions`
+
+2. Abra a `Execution Role` da Lambda
+
+3. Clique em:
+   - `Add permissions`
+   - `Attach policies`
+
+4. Adicione a policy:
+
+```text
+AWSLambdaSQSQueueExecutionRole
+```
+
+Essa policy permite que a Lambda:
+- receba mensagens do SQS
+- delete mensagens processadas
+- consulte atributos da fila
+
+---
+
+# Código da Lambda
+
+```ruby
+require 'json'
+
+def lambda_handler(event:, context:)
+  event['Records'].each do |record|
+    message = JSON.parse(record['body'])
+
+    puts(
+      "[AUDIT EVENT] " \
+      "event_type=#{message['event_type']} " \
+      "user_id=#{message['user_id']} " \
+      "email=#{message['email']}"
+    )
+  end
+end
+```
+
+---
+
+# CloudWatch Logs
+
+Os logs da Lambda podem ser visualizados em:
+
+```text
+CloudWatch → Log Groups → /aws/lambda/async-audit-consumer
+```
+
+---
+
+# Fluxo final da arquitetura
+
+```text
+Rails API
+   ↓
+AWS SQS
+   ↓
+AWS Lambda
+   ↓
+CloudWatch Logs
+```
 ---
 
 # Objetivo do projeto
